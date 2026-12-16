@@ -1,0 +1,366 @@
+<!doctype html>
+<html lang="en" data-appearance="auto">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Folio</title>
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" content="#d9e0d6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1c2f27" media="(prefers-color-scheme: dark)">
+  <meta name="apple-mobile-web-app-title" content="Folio">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="format-detection" content="telephone=no">
+  <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icon-64.png" sizes="64x64" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <script src="js/scheme.js"></script>
+  <link rel="stylesheet" href="vendor/pdfjs/web/pdf_viewer.css">
+  <link rel="stylesheet" href="css/app.css">
+  <script type="module" src="js/main.js"></script>
+</head>
+<body>
+  <!-- ============================== Library ============================== -->
+  <section id="library" class="library view" aria-label="Your library">
+    <header class="lib-bar">
+      <a class="brand" href="#/" aria-label="Folio, your bookshelf">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+          <rect x="5" y="7" width="5" height="17" rx="1"/>
+          <rect x="11.5" y="4" width="5.5" height="20" rx="1"/>
+          <rect x="19" y="8.2" width="5" height="16" rx="1" transform="rotate(-12 21.5 24)"/>
+          <rect x="3" y="25" width="26" height="2.6" rx="1.3"/>
+        </svg>
+        <span>Folio</span>
+      </a>
+      <div class="lib-tools">
+        <label class="search" title="Search your shelf">
+          <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+          <span class="sr-only">Search your shelf</span>
+          <input id="lib-search" type="search" placeholder="Search your shelf" autocomplete="off" spellcheck="false">
+        </label>
+        <label class="select" title="Sort books">
+          <span class="sr-only">Sort books</span>
+          <select id="lib-sort">
+            <option value="recent">Recently read</option>
+            <option value="added">Recently added</option>
+            <option value="title">Title</option>
+            <option value="author">Author</option>
+            <option value="progress">Progress</option>
+          </select>
+          <svg class="icon chev" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+        </label>
+        <button id="add-books" class="btn primary" type="button">
+          <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
+          <span>Add books</span>
+        </button>
+        <button id="lib-settings-btn" class="icon-btn" type="button" aria-label="Settings" aria-haspopup="dialog" aria-expanded="false" title="Settings">
+          <svg class="icon" aria-hidden="true"><use href="#i-sliders"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="lib-main">
+      <section id="now-reading" class="now" hidden aria-label="Continue reading"></section>
+      <section id="shelves" class="shelves" aria-label="Bookshelf"></section>
+      <section id="empty-state" class="empty" hidden>
+        <h1>Your shelf is empty</h1>
+        <p>Add PDF books with the button below, or drop them anywhere in this window. Folio keeps a copy, remembers your page, and fits each book to your screen.</p>
+        <button class="btn primary large" type="button" data-action="add-books">
+          <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
+          <span>Add books</span>
+        </button>
+      </section>
+      <p id="no-results" class="no-results" hidden></p>
+    </main>
+
+    <div id="lib-settings" class="popover settings-pop" role="dialog" aria-label="Settings" hidden>
+      <div class="pop-section">
+        <h2 class="pop-title">Appearance</h2>
+        <div class="segmented" role="radiogroup" aria-label="Appearance" data-pref="appearance">
+          <button type="button" role="radio" data-value="auto">Automatic</button>
+          <button type="button" role="radio" data-value="light">Light</button>
+          <button type="button" role="radio" data-value="dark">Dark</button>
+        </div>
+      </div>
+      <div class="pop-section" data-local-only>
+        <h2 class="pop-title">Read on your phone</h2>
+        <p class="pop-note" id="phone-summary">Open your shelf on your phone over Wi-Fi, with your place kept in sync.</p>
+        <button type="button" class="btn quiet" data-action="phone">
+          <svg class="icon" aria-hidden="true"><use href="#i-phone"/></svg>
+          <span>Set up your phone</span>
+        </button>
+      </div>
+      <div class="pop-section" data-local-only>
+        <h2 class="pop-title">Library folder</h2>
+        <p class="pop-path" id="lib-path"></p>
+        <button type="button" class="btn quiet" data-action="reveal-library">
+          <svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>
+          <span>Show in Finder</span>
+        </button>
+      </div>
+      <div class="pop-section" data-local-only>
+        <h2 class="pop-title">Folio server</h2>
+        <p class="pop-note">Folio runs on this Mac only. Stopping it frees its memory; open the Folio app to start it again.</p>
+        <button type="button" class="btn quiet danger" data-action="stop-server">Stop Folio</button>
+      </div>
+      <p class="pop-version" id="lib-version"></p>
+    </div>
+  </section>
+
+  <!-- ============================== Reader ============================== -->
+  <section id="reader" class="reader view" aria-label="Reader" hidden data-theme="paper">
+    <div id="rd-stage" class="rd-stage">
+      <div id="viewerContainer" class="viewer-container" tabindex="-1">
+        <div id="viewer" class="pdfViewer"></div>
+      </div>
+      <div id="text-view" class="text-view" tabindex="-1" hidden>
+        <article id="tv-flow" class="tv-flow" lang="en"></article>
+      </div>
+      <button class="turn prev" id="turn-prev" type="button" aria-label="Previous page" tabindex="-1">
+        <svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg>
+      </button>
+      <button class="turn next" id="turn-next" type="button" aria-label="Next page" tabindex="-1">
+        <svg class="icon" aria-hidden="true"><use href="#i-chevron-right"/></svg>
+      </button>
+    </div>
+
+    <header class="rd-bar rd-top">
+      <div class="rd-left">
+        <a class="icon-btn labeled" href="#/" id="rd-back" title="Back to shelf">
+          <svg class="icon" aria-hidden="true"><use href="#i-chevron-left"/></svg>
+          <span>Shelf</span>
+        </a>
+        <button class="icon-btn" id="rd-toc-btn" type="button" aria-label="Contents and bookmarks" aria-expanded="false" title="Contents (T)">
+          <svg class="icon" aria-hidden="true"><use href="#i-list"/></svg>
+        </button>
+      </div>
+      <div class="rd-title" id="rd-title">
+        <span class="rd-book" id="rd-book-title"></span>
+        <span class="rd-chapter" id="rd-chapter"></span>
+      </div>
+      <div class="rd-right">
+        <button class="icon-btn" id="rd-find-btn" type="button" aria-label="Find in book" title="Find (⌘F)">
+          <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+        </button>
+        <button class="icon-btn" id="rd-mark-btn" type="button" aria-label="Bookmark this page" aria-pressed="false" title="Bookmark (B)">
+          <svg class="icon" aria-hidden="true"><use href="#i-bookmark"/></svg>
+        </button>
+        <button class="icon-btn" id="rd-display-btn" type="button" aria-label="Page layout and theme" aria-haspopup="dialog" aria-expanded="false" title="Layout and theme (D)">
+          <svg class="icon" aria-hidden="true"><use href="#i-spread"/></svg>
+        </button>
+        <button class="icon-btn" id="rd-full-btn" type="button" aria-label="Full screen" title="Full screen (F)">
+          <svg class="icon" aria-hidden="true"><use href="#i-expand"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div id="rd-find" class="rd-find" hidden role="search">
+      <svg class="icon" aria-hidden="true"><use href="#i-search"/></svg>
+      <input id="find-input" type="search" placeholder="Find in this book" autocomplete="off" spellcheck="false" aria-label="Find in this book">
+      <span id="find-status" class="find-status" aria-live="polite"></span>
+      <button class="icon-btn small" id="find-prev" type="button" aria-label="Previous match" title="Previous match (⇧↩)">
+        <svg class="icon" aria-hidden="true"><use href="#i-chevron-up"/></svg>
+      </button>
+      <button class="icon-btn small" id="find-next" type="button" aria-label="Next match" title="Next match (↩)">
+        <svg class="icon" aria-hidden="true"><use href="#i-chevron-down"/></svg>
+      </button>
+      <button class="icon-btn small" id="find-close" type="button" aria-label="Close find" title="Close (Esc)">
+        <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+      </button>
+    </div>
+
+    <aside id="rd-side" class="rd-side" aria-label="Contents and bookmarks" hidden>
+      <div class="side-tabs" role="tablist">
+        <button type="button" role="tab" id="tab-toc" aria-selected="true" aria-controls="toc-panel">Contents</button>
+        <button type="button" role="tab" id="tab-marks" aria-selected="false" aria-controls="marks-panel">Bookmarks</button>
+      </div>
+      <div id="toc-panel" class="side-panel" role="tabpanel" aria-labelledby="tab-toc"></div>
+      <div id="marks-panel" class="side-panel" role="tabpanel" aria-labelledby="tab-marks" hidden></div>
+    </aside>
+
+    <footer class="rd-bar rd-bottom">
+      <div class="scrub">
+        <div class="scrub-ticks" id="scrub-ticks" aria-hidden="true"></div>
+        <input type="range" id="rd-scrub" min="1" max="1" value="1" step="1" aria-label="Go to page">
+        <div class="scrub-tip" id="scrub-tip" hidden></div>
+      </div>
+      <div class="rd-status">
+        <span class="st-chapter" id="st-chapter"></span>
+        <span class="st-page">
+          <span id="st-page-word">Page</span>
+          <input id="rd-page-input" type="text" inputmode="numeric" aria-label="Page number" value="1">
+          <span id="rd-page-range"></span>
+          <span id="rd-page-total">of 1</span>
+        </span>
+        <span class="st-pct" id="st-pct">0%</span>
+        <span class="st-left" id="st-left"></span>
+        <button type="button" class="text-hint" id="rd-text-hint" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-text"/></svg>
+          <span>Larger text</span>
+        </button>
+      </div>
+    </footer>
+
+    <div id="rd-display" class="popover display-pop" role="dialog" aria-label="Page layout and theme" hidden>
+      <div class="pop-section">
+        <h2 class="pop-title">Page layout</h2>
+        <div class="segmented five" role="radiogroup" aria-label="Page layout" data-setting="layout">
+          <button type="button" role="radio" data-value="auto" title="Folio picks the best fit for this window">Ideal</button>
+          <button type="button" role="radio" data-value="single" title="One page at a time">1 page</button>
+          <button type="button" role="radio" data-value="spread" title="Two pages side by side">2 pages</button>
+          <button type="button" role="radio" data-value="scroll" title="Pages in one long column">Scroll</button>
+          <button type="button" role="radio" data-value="text" title="The book's words reflowed in larger type, like an ebook">Text</button>
+        </div>
+        <figure class="fit-figure">
+          <svg id="fit-diagram" viewBox="0 0 240 150" role="img" aria-label="How the pages fit your window"></svg>
+          <figcaption id="fit-caption"></figcaption>
+        </figure>
+        <label class="toggle" id="cover-alone-row">
+          <input type="checkbox" id="cover-alone">
+          <span class="toggle-track" aria-hidden="true"></span>
+          <span>Show the first page on its own, like a book cover</span>
+        </label>
+      </div>
+      <div class="pop-section" id="size-section">
+        <h2 class="pop-title">Size</h2>
+        <div class="zoom-row">
+          <div class="segmented" role="radiogroup" aria-label="Fit" data-setting="zoom">
+            <button type="button" role="radio" data-value="fit">Fit page</button>
+            <button type="button" role="radio" data-value="width">Fit width</button>
+          </div>
+          <div class="stepper">
+            <button type="button" class="icon-btn small" id="zoom-out" aria-label="Smaller" title="Smaller (−)">
+              <svg class="icon" aria-hidden="true"><use href="#i-minus"/></svg>
+            </button>
+            <output id="zoom-value">100%</output>
+            <button type="button" class="icon-btn small" id="zoom-in" aria-label="Larger" title="Larger (+)">
+              <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="pop-section" id="text-size-section" hidden>
+        <h2 class="pop-title">Text size</h2>
+        <div class="zoom-row">
+          <button type="button" class="btn quiet" id="text-smaller" aria-label="Smaller text"><span class="aa small">A</span></button>
+          <output id="text-size-value">19 px</output>
+          <button type="button" class="btn quiet" id="text-larger" aria-label="Larger text"><span class="aa">A</span></button>
+        </div>
+      </div>
+      <div class="pop-section">
+        <h2 class="pop-title">Page color</h2>
+        <div class="swatches" role="radiogroup" aria-label="Page color" data-pref="readerTheme">
+          <button type="button" role="radio" data-value="paper"><span class="sw sw-paper" aria-hidden="true"></span>Original</button>
+          <button type="button" role="radio" data-value="sepia"><span class="sw sw-sepia" aria-hidden="true"></span>Sepia</button>
+          <button type="button" role="radio" data-value="night"><span class="sw sw-night" aria-hidden="true"></span>Night</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="rd-loading" class="rd-loading" role="status">
+      <div class="loading-book" aria-hidden="true"><span></span><span></span><span></span></div>
+      <p id="rd-loading-text">Opening book</p>
+    </div>
+  </section>
+
+  <!-- ============================== Shared ============================== -->
+  <div id="drop-overlay" class="drop-overlay" hidden>
+    <div class="drop-card">
+      <svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>
+      <p>Drop PDFs to add them to your shelf</p>
+    </div>
+  </div>
+
+  <div id="menu" class="menu" role="menu" hidden></div>
+  <div id="toasts" class="toasts" aria-live="polite"></div>
+  <input type="file" id="file-input" accept="application/pdf,.pdf" multiple hidden>
+
+  <dialog id="phone-dialog" class="dialog phone-dialog" aria-labelledby="phone-title">
+    <div class="phone-body">
+      <header class="phone-head">
+        <h2 id="phone-title">Read on your phone</h2>
+        <button type="button" class="icon-btn" id="phone-close" aria-label="Close">
+          <svg class="icon" aria-hidden="true"><use href="#i-close"/></svg>
+        </button>
+      </header>
+      <label class="toggle phone-switch">
+        <input type="checkbox" id="phone-enabled">
+        <span class="toggle-track" aria-hidden="true"></span>
+        <span>Let my phone open this library</span>
+      </label>
+      <p class="phone-busy" id="phone-busy" hidden></p>
+      <div id="phone-off">
+        <p class="phone-text" id="phone-off-text"></p>
+      </div>
+      <div id="phone-on" hidden>
+        <div class="phone-grid">
+          <figure class="phone-qr-fig">
+            <div id="phone-qr" class="phone-qr"></div>
+            <figcaption>Point your phone's camera here, then tap the link that appears.</figcaption>
+          </figure>
+          <div class="phone-side">
+            <h3 class="pop-title">Or open this address in your phone's browser</h3>
+            <div id="phone-addresses" class="phone-addresses" role="radiogroup" aria-label="Address"></div>
+            <h3 class="pop-title">Pairing code</h3>
+            <p class="phone-code" id="phone-code"></p>
+            <p class="phone-locked" id="phone-locked" hidden>Someone entered too many wrong codes, so pairing is paused. Make a new code to continue.</p>
+            <button type="button" class="btn quiet small" id="phone-new-code">New code</button>
+          </div>
+        </div>
+        <h3 class="pop-title">Connected</h3>
+        <ul class="phone-devices" id="phone-devices"></ul>
+        <label class="toggle" id="phone-awake-row">
+          <input type="checkbox" id="phone-awake">
+          <span class="toggle-track" aria-hidden="true"></span>
+          <span>Keep this Mac awake while Folio is open to your phone</span>
+        </label>
+        <ul class="phone-tips">
+          <li>Your phone needs to be on the same Wi-Fi as this Mac. To read away from home, install Tailscale on both and use the Tailscale address.</li>
+          <li>If your Mac asks whether Python can accept incoming network connections, choose Allow.</li>
+          <li>On iPhone, tap Share, then Add to Home Screen, to open Folio like an app.</li>
+        </ul>
+      </div>
+    </div>
+  </dialog>
+
+  <dialog id="dialog" class="dialog">
+    <form method="dialog" id="dialog-form">
+      <h2 id="dialog-title"></h2>
+      <div id="dialog-body"></div>
+      <div class="dialog-actions">
+        <button type="button" class="btn quiet" value="cancel" id="dialog-cancel">Cancel</button>
+        <button type="submit" class="btn primary" value="ok" id="dialog-ok">OK</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Icon sprite -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+    <symbol id="i-search" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5.25" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="m12.5 12.5 4.5 4.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 20 20"><path d="M4 10h12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
+    <symbol id="i-close" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+    <symbol id="i-chevron-left" viewBox="0 0 20 20"><path d="M12.5 4.5 7 10l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chevron-right" viewBox="0 0 20 20"><path d="M7.5 4.5 13 10l-5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chevron-up" viewBox="0 0 20 20"><path d="M4.5 12.5 10 7l5.5 5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-chevron-down" viewBox="0 0 20 20"><path d="M4.5 7.5 10 13l5.5-5.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-list" viewBox="0 0 20 20"><path d="M7.5 5.5h9M7.5 10h9M7.5 14.5h9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="4" cy="5.5" r="1.1" fill="currentColor"/><circle cx="4" cy="10" r="1.1" fill="currentColor"/><circle cx="4" cy="14.5" r="1.1" fill="currentColor"/></symbol>
+    <symbol id="i-bookmark" viewBox="0 0 20 20"><path d="M6 3.5h8a.8.8 0 0 1 .8.8v12.2l-4.8-3.2-4.8 3.2V4.3a.8.8 0 0 1 .8-.8Z" fill="var(--fill, none)" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+    <symbol id="i-spread" viewBox="0 0 20 20"><path d="M10 5.2C8.4 4.1 5.9 3.7 3 4v11c2.9-.3 5.4.1 7 1.2 1.6-1.1 4.1-1.5 7-1.2V4c-2.9-.3-5.4.1-7 1.2Zm0 0v11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+    <symbol id="i-expand" viewBox="0 0 20 20"><path d="M4 8V4h4M16 8V4h-4M4 12v4h4M16 12v4h-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-collapse" viewBox="0 0 20 20"><path d="M8 4v4H4M12 4v4h4M8 16v-4H4M12 16v-4h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 20 20"><path d="M3.5 6h6.5M14 6h2.5M3.5 14H6M10 14h6.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="12" cy="6" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="14" r="2" fill="none" stroke="currentColor" stroke-width="1.6"/></symbol>
+    <symbol id="i-more" viewBox="0 0 20 20"><circle cx="5" cy="10" r="1.4" fill="currentColor"/><circle cx="10" cy="10" r="1.4" fill="currentColor"/><circle cx="15" cy="10" r="1.4" fill="currentColor"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 20 20"><path d="M3 6.2c0-.7.5-1.2 1.2-1.2h3.3l1.6 1.7h6.7c.7 0 1.2.5 1.2 1.2v6.9c0 .7-.5 1.2-1.2 1.2H4.2c-.7 0-1.2-.5-1.2-1.2V6.2Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 20 20"><path d="M4.5 6h11M8 6V4.5h4V6M6 6l.7 9.3c.1.7.6 1.2 1.3 1.2h4c.7 0 1.2-.5 1.3-1.2L14 6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 20 20"><path d="m12.8 4.2 3 3-8.6 8.6-3.7.7.7-3.7 8.6-8.6Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+    <symbol id="i-check" viewBox="0 0 20 20"><path d="m4.5 10.5 3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-undo" viewBox="0 0 20 20"><path d="M7 5 3.5 8.5 7 12M4 8.5h7.5a4.5 4.5 0 0 1 0 9H9" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-phone" viewBox="0 0 20 20"><rect x="5.5" y="2.5" width="9" height="15" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8.5 15h3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></symbol>
+    <symbol id="i-text" viewBox="0 0 20 20"><path d="M2.5 15.5 6.5 5h1l4 10.5M4 11.8h6" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/><path d="M12.8 9.6c.5-.8 1.3-1.2 2.3-1.2 1.4 0 2.4.8 2.4 2.3v4.8M17.5 12.6c-.6-.2-1.3-.3-2-.3-1.6 0-2.8.7-2.8 1.8s.9 1.6 2 1.6c1.3 0 2.2-.8 2.8-1.6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+    <symbol id="i-open" viewBox="0 0 20 20"><path d="M10 5.2C8.4 4.1 5.9 3.7 3 4v11c2.9-.3 5.4.1 7 1.2 1.6-1.1 4.1-1.5 7-1.2V4c-2.9-.3-5.4.1-7 1.2Zm0 0v11" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+  </svg>
+</body>
+</html>

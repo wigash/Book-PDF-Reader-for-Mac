@@ -1,0 +1,151 @@
+#!/bin/bash
+# Folio launcher.
+#
+#   folio           start the server if it isn't running, then open Folio
+#   folio start     start the server without opening a browser
+#   folio stop      stop the server
+#   folio status    say whether it's running and where
+#   folio log       show the last lines of the log
+#   folio python    print the Python that Folio will use
+#
+# Environment: FOLIO_PORT (default 2665), FOLIO_DATA (library folder), FOLIO_PYTHON (python to use)
+
+set -u
+
+APP_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PORT="${FOLIO_PORT:-2665}"
+IS_MAC=0
+[ "$(uname)" = "Darwin" ] && IS_MAC=1
+
+if [ "$IS_MAC" = 1 ]; then
+  DATA="${FOLIO_DATA:-$HOME/Library/Application Support/Folio}"
+  LOG_DIR="$HOME/Library/Logs"
+else
+  DATA="${FOLIO_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/folio}"
+  LOG_DIR="$DATA"
+fi
+LOG="$LOG_DIR/Folio.log"
+
+fail() {
+  # Exit code 3 means "no suitable Python"; the app shows an install button for that case.
+  echo "$2" >&2
+  exit "$1"
+}
+
+candidate_ports() {
+  local recorded=""
+  if [ -f "$DATA/server.json" ]; then
+    recorded="$(sed -n 's/.*"port": *\([0-9][0-9]*\).*/\1/p' "$DATA/server.json")"
+  fi
+  [ -n "$recorded" ] && [ "$recorded" != "$PORT" ] && echo "$recorded"
+  echo "$PORT"
+}
+
+running_port() {
+  local p
+  for p in $(candidate_ports); do
+    if curl -fsS --max-time 1 "http://127.0.0.1:$p/api/health" 2>/dev/null | grep -q '"app": *"folio"'; then
+      echo "$p"
+      return 0
+    fi
+  done
+  return 1
+}
+
+find_python() {
+  local c
+  for c in "${FOLIO_PYTHON:-}" \
+           /opt/homebrew/bin/python3 \
+           /usr/local/bin/python3 \
+           /Library/Frameworks/Python.framework/Versions/Current/bin/python3 \
+           "$(command -v python3 2>/dev/null || true)" \
+           /usr/bin/python3; do
+    [ -n "$c" ] && [ -x "$c" ] || continue
+    # On a Mac, /usr/bin/python3 is a stub until Apple's Command Line Tools are installed.
+    if [ "$IS_MAC" = 1 ] && [ "$c" = /usr/bin/python3 ] && ! /usr/bin/xcode-select -p >/dev/null 2>&1; then
+      continue
+    fi
+    if "$c" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 9) else 1)' >/dev/null 2>&1; then
+      echo "$c"
+      return 0
+    fi
+  done
+  return 1
+}
+
+open_folio() {
+  local url="http://localhost:$1/"
+  if [ -n "${FOLIO_NO_BROWSER:-}" ]; then
+    echo "$url"
+  elif [ "$IS_MAC" = 1 ]; then
+    # If you've made a Safari web app called "Folio Reader" (File > Add to Dock), use its window.
+    if [ -d "$HOME/Applications/Folio Reader.app" ] && [ "$1" = "$PORT" ]; then
+      open -a "$HOME/Applications/Folio Reader.app"
+    else
+      open "$url"
+    fi
+  elif command -v xdg-open >/dev/null 2>&1; then
+    xdg-open "$url" >/dev/null 2>&1 &
+  else
+    echo "Folio is running at $url"
+  fi
+}
+
+start_server() {
+  local py pid p
+  py="$(find_python)" || fail 3 "Folio needs Python 3.9 or newer. Install Apple's Command Line Tools (run: xcode-select --install) or Python from python.org, then open Folio again."
+  mkdir -p "$LOG_DIR" "$DATA"
+  printf '\n---- %s: starting Folio with %s\n' "$(date)" "$py" >> "$LOG"
+  nohup "$py" "$APP_HOME/server.py" --port "$PORT" >> "$LOG" 2>&1 < /dev/null &
+  pid=$!
+  for _ in $(seq 1 50); do
+    if p="$(running_port)"; then
+      echo "$p"
+      return 0
+    fi
+    kill -0 "$pid" 2>/dev/null || break
+    sleep 0.2
+  done
+  fail 1 "The Folio server didn't start. The log is at $LOG"
+}
+
+cmd="${1:-open}"
+case "$cmd" in
+  open|"")
+    port="$(running_port)" || port="$(start_server)" || exit $?
+    open_folio "$port"
+    ;;
+  start)
+    port="$(running_port)" || port="$(start_server)" || exit $?
+    echo "Folio is running at http://localhost:$port/"
+    ;;
+  stop)
+    if port="$(running_port)"; then
+      curl -fsS -X POST --max-time 3 "http://127.0.0.1:$port/api/shutdown" >/dev/null 2>&1 || true
+      echo "Folio stopped."
+    else
+      echo "Folio isn't running."
+    fi
+    ;;
+  status)
+    if port="$(running_port)"; then
+      echo "Folio is running at http://localhost:$port/"
+      echo "Library: $DATA"
+    else
+      echo "Folio isn't running."
+      exit 1
+    fi
+    ;;
+  log)
+    tail -n 40 "$LOG" 2>/dev/null || echo "No log yet at $LOG"
+    ;;
+  python)
+    find_python || fail 3 "No Python 3.9+ found."
+    ;;
+  -h|--help|help)
+    sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+    ;;
+  *)
+    fail 2 "Unknown command: $cmd (try: folio help)"
+    ;;
+esac
